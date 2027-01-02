@@ -146,7 +146,19 @@ type Lane struct {
 	// Only SetCheckWait writes it, so a SaveLane from the tick can't undo
 	// what the checks' goroutine wrote.
 	CheckWait int
+	// After is the lane this one waits for before its first launch, set at
+	// submit, or "". AfterState is where that wait stands: an After* value.
+	After      string
+	AfterState string
 }
+
+// Where a lane's wait for its After lane stands.
+const (
+	AfterWaiting = ""        // the After lane isn't done yet
+	AfterMet     = "met"     // the After lane finished, so the lane may launch
+	AfterAsked   = "asked"   // the After lane stopped, and the captain was asked
+	AfterStarted = "started" // the captain said to start without it
+)
 
 // Finding is one of a reviewer's findings.
 type Finding struct {
@@ -159,7 +171,7 @@ const laneCols = `id, pack, title, task, repo, base_branch, branch, worktree, wo
 	current_run_id, relaunches, verify_attempts, not_before, feedback, pr_url, outcome_reason, created_at, updated_at, delivery,
 	report, checks, no_checks, review, summary, verify_step, verify_round, checked_head, reviewed_head, review_lane, review_of,
 	start_at, verdict, verify_head, origin_url, push_url, harness, severities, findings, judge_of, judge,
-	proceed_verdict, pr, follow, follow_rounds, follow_round, follow_seen, follow_brief, follow_end, follow_total, skills, skills_repo, skills_start, first_check, model, review_harness, review_model, reasoning_effort, review_reasoning_effort, review_cycle, review_delta, pr_title, pr_body, size_gate, checks_gate, model_source, effort_source, check_wait, pr_review_of, workspace_id, skills_path`
+	proceed_verdict, pr, follow, follow_rounds, follow_round, follow_seen, follow_brief, follow_end, follow_total, skills, skills_repo, skills_start, first_check, model, review_harness, review_model, reasoning_effort, review_reasoning_effort, review_cycle, review_delta, pr_title, pr_body, size_gate, checks_gate, model_source, effort_source, check_wait, pr_review_of, workspace_id, skills_path, after_lane, after_state`
 
 func scanLane(sc interface{ Scan(...any) error }) (*Lane, error) {
 	var l Lane
@@ -171,7 +183,7 @@ func scanLane(sc interface{ Scan(...any) error }) (*Lane, error) {
 		&l.Verdict, &l.VerifyHead, &l.OriginURL, &l.PushURL, &l.Harness,
 		&l.Severities, &findings, &l.JudgeOf, &l.Judge, &l.ProceedVerdict, &l.PR,
 		&l.Follow, &l.FollowRounds, &l.FollowRound, &l.FollowSeen, &l.FollowBrief, &l.FollowEnd, &l.FollowTotal, &l.Skills, &l.SkillsRepo, &l.SkillsStart, &l.FirstCheck,
-		&l.Model, &l.ReviewHarness, &l.ReviewModel, &l.ReasoningEffort, &l.ReviewReasoningEffort, &cycle, &l.ReviewDelta, &l.PRTitle, &l.PRBody, &size, &checksGate, &l.ModelSource, &l.EffortSource, &l.CheckWait, &l.PRReviewOf, &l.WorkspaceID, &l.SkillsPath)
+		&l.Model, &l.ReviewHarness, &l.ReviewModel, &l.ReasoningEffort, &l.ReviewReasoningEffort, &cycle, &l.ReviewDelta, &l.PRTitle, &l.PRBody, &size, &checksGate, &l.ModelSource, &l.EffortSource, &l.CheckWait, &l.PRReviewOf, &l.WorkspaceID, &l.SkillsPath, &l.After, &l.AfterState)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -218,7 +230,7 @@ func InsertLane(q Q, l *Lane) error {
 		l.Summary, l.VerifyStep, l.VerifyRound, l.CheckedHead, l.ReviewedHead, l.ReviewLane, l.ReviewOf, l.StartAt, l.Verdict,
 		l.VerifyHead, l.OriginURL, l.PushURL, l.Harness, l.Severities, findingsJSON(l.Findings), l.JudgeOf,
 		l.Judge, l.ProceedVerdict, l.PR, l.Follow, l.FollowRounds, l.FollowRound, l.FollowSeen, l.FollowBrief, l.FollowEnd, l.FollowTotal, l.Skills, l.SkillsRepo, l.SkillsStart, l.FirstCheck,
-		l.Model, l.ReviewHarness, l.ReviewModel, l.ReasoningEffort, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.ReviewDelta, l.PRTitle, l.PRBody, toJSON(l.SizeGate), toJSON(l.ChecksGate), l.ModelSource, l.EffortSource, l.CheckWait, l.PRReviewOf, l.WorkspaceID, l.SkillsPath)
+		l.Model, l.ReviewHarness, l.ReviewModel, l.ReasoningEffort, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.ReviewDelta, l.PRTitle, l.PRBody, toJSON(l.SizeGate), toJSON(l.ChecksGate), l.ModelSource, l.EffortSource, l.CheckWait, l.PRReviewOf, l.WorkspaceID, l.SkillsPath, l.After, l.AfterState)
 	return err
 }
 
@@ -251,13 +263,13 @@ func SaveLane(q Q, l *Lane, now int64) error {
 		checks = ?, no_checks = ?, review = ?, summary = ?, verify_step = ?, verify_round = ?, checked_head = ?,
 		reviewed_head = ?, review_lane = ?, verdict = ?, verify_head = ?, findings = ?, proceed_verdict = ?, start_at = ?,
 		follow = ?, follow_rounds = ?, follow_round = ?, follow_seen = ?, follow_brief = ?, follow_end = ?, follow_total = ?,
-		skills = ?, skills_repo = ?, skills_path = ?, skills_start = ?, first_check = ?, review_harness = ?, review_model = ?, review_reasoning_effort = ?, review_cycle = ?, pr_title = ?, pr_body = ?, size_gate = ?, checks_gate = ?, updated_at = ? WHERE id = ?`,
+		skills = ?, skills_repo = ?, skills_path = ?, skills_start = ?, first_check = ?, review_harness = ?, review_model = ?, review_reasoning_effort = ?, review_cycle = ?, pr_title = ?, pr_body = ?, size_gate = ?, checks_gate = ?, after_state = ?, updated_at = ? WHERE id = ?`,
 		l.Worktree, l.WorktreeState, l.State, l.ParkedReason, l.CurrentRunID, l.Relaunches,
 		l.VerifyAttempts, l.NotBefore, l.Feedback, l.ID, l.PRURL, l.PRURL, l.OutcomeReason, l.Report,
 		checksJSON(l.Checks), l.NoChecks, l.Review, l.Summary, l.VerifyStep, l.VerifyRound, l.CheckedHead,
 		l.ReviewedHead, l.ReviewLane, l.Verdict, l.VerifyHead, findingsJSON(l.Findings), l.ProceedVerdict, l.StartAt,
 		l.Follow, l.FollowRounds, l.FollowRound, l.FollowSeen, l.FollowBrief, l.FollowEnd, l.FollowTotal,
-		l.Skills, l.SkillsRepo, l.SkillsPath, l.SkillsStart, l.FirstCheck, l.ReviewHarness, l.ReviewModel, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.PRTitle, l.PRBody, toJSON(l.SizeGate), toJSON(l.ChecksGate), l.UpdatedAt, l.ID)
+		l.Skills, l.SkillsRepo, l.SkillsPath, l.SkillsStart, l.FirstCheck, l.ReviewHarness, l.ReviewModel, l.ReviewReasoningEffort, toJSON(l.ReviewCycle), l.PRTitle, l.PRBody, toJSON(l.SizeGate), toJSON(l.ChecksGate), l.AfterState, l.UpdatedAt, l.ID)
 	if err != nil {
 		return err
 	}
@@ -729,6 +741,9 @@ type Leader struct {
 	// SkillsPath: the leader loads a pack from the dir of its repo a pin or
 	// lane names.
 	SkillsPath bool
+	// After: the leader holds a lane submitted with after until that lane
+	// is done.
+	After bool
 }
 
 // BumpEpoch records a new leader and returns its epoch. Only call it while
@@ -737,11 +752,11 @@ func BumpEpoch(q Q, l Leader) (int64, error) {
 	var epoch int64
 	err := q.QueryRow(`INSERT INTO leader (id, epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch, verify_epoch,
 		judge_epoch, act_epoch, follow_epoch, account_epoch, skills_epoch, reviewer_epoch, workspace_epoch,
-		workspace_account_epoch, schedule_epoch, skills_path_epoch) VALUES (1, 1, ?,?,?,?,?, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+		workspace_account_epoch, schedule_epoch, skills_path_epoch, after_epoch) VALUES (1, 1, ?,?,?,?,?, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
 		ON CONFLICT(id) DO UPDATE SET epoch = epoch + 1, kinds_epoch = epoch + 1, verify_epoch = epoch + 1,
 		judge_epoch = epoch + 1, act_epoch = epoch + 1, follow_epoch = epoch + 1, account_epoch = epoch + 1,
 		skills_epoch = epoch + 1, reviewer_epoch = epoch + 1, workspace_epoch = epoch + 1,
-		workspace_account_epoch = epoch + 1, schedule_epoch = epoch + 1, skills_path_epoch = epoch + 1, pid = excluded.pid, pid_start = excluded.pid_start,
+		workspace_account_epoch = epoch + 1, schedule_epoch = epoch + 1, skills_path_epoch = epoch + 1, after_epoch = epoch + 1, pid = excluded.pid, pid_start = excluded.pid_start,
 		boot_id = excluded.boot_id, host = excluded.host, acquired_at = excluded.acquired_at
 		RETURNING epoch`, l.PID, l.PIDStart, l.BootID, l.Host, l.AcquiredAt).Scan(&epoch)
 	return epoch, err
@@ -752,11 +767,11 @@ func CurrentLeader(q Q) (*Leader, error) {
 	err := q.QueryRow(`SELECT epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch = epoch,
 		verify_epoch = epoch, judge_epoch = epoch, follow_epoch = epoch, account_epoch = epoch, skills_epoch = epoch,
 		reviewer_epoch = epoch, workspace_epoch = epoch, workspace_account_epoch = epoch, schedule_epoch = epoch,
-		skills_path_epoch = epoch
+		skills_path_epoch = epoch, after_epoch = epoch
 		FROM leader WHERE id = 1`).Scan(
 		&l.Epoch, &l.PID, &l.PIDStart, &l.BootID, &l.Host, &l.AcquiredAt, &l.Kinds, &l.Verify, &l.Judge, &l.Follow,
 		&l.Accounts, &l.Skills, &l.ReviewerSkills, &l.Workspaces, &l.WorkspaceAccounts,
-		&l.Schedules, &l.SkillsPath)
+		&l.Schedules, &l.SkillsPath, &l.After)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -857,6 +872,27 @@ func MoveActor(q Q, laneID, detail string) (string, error) {
 		return "", nil
 	}
 	return actor, err
+}
+
+// SubmitPending reports whether a submit of lane id waits to be handled, so
+// the lane will exist if the supervisor takes it.
+func SubmitPending(q Q, laneID string) (bool, error) {
+	var n int
+	err := q.QueryRow(`SELECT COUNT(*) FROM events WHERE lane_id = ? AND type = 'captain.submit'
+		AND status IN ('pending', 'claimed')`, laneID).Scan(&n)
+	return n > 0, err
+}
+
+// ClosedBy is the event that closed lane id last (cleanup or discard) and
+// the state it closed from, or "" for both when no move into closed is on
+// record.
+func ClosedBy(q Q, laneID string) (action, from string, err error) {
+	err = q.QueryRow(`SELECT action, before FROM audit WHERE lane_id = ? AND after = 'closed' AND before != after
+		ORDER BY id DESC LIMIT 1`, laneID).Scan(&action, &from)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", nil
+	}
+	return action, from, err
 }
 
 // ResumedFromBlock reports whether the lane's latest park was a worker's

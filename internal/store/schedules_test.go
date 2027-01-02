@@ -362,3 +362,55 @@ func TestSkillsPathGuard(t *testing.T) {
 	}
 	check("a closed lane with a path", true)
 }
+
+// olderThanAfter is BumpEpoch from before after: it claims every epoch but
+// after_epoch. It may not lead while a lane could still wait for another,
+// or a submit naming one waits to be handled, since it would start the
+// lane at once.
+func TestAfterGuard(t *testing.T) {
+	const olderThanAfter = `INSERT INTO leader (id, epoch, pid, pid_start, boot_id, host, acquired_at, kinds_epoch, verify_epoch,
+		judge_epoch, act_epoch, follow_epoch, account_epoch, skills_epoch, reviewer_epoch, workspace_epoch,
+		workspace_account_epoch, schedule_epoch, skills_path_epoch) VALUES (1, 1, 9, 's', 'b', 'h', 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+		ON CONFLICT(id) DO UPDATE SET epoch = epoch + 1, kinds_epoch = epoch + 1, verify_epoch = epoch + 1,
+		judge_epoch = epoch + 1, act_epoch = epoch + 1, follow_epoch = epoch + 1, account_epoch = epoch + 1,
+		skills_epoch = epoch + 1, reviewer_epoch = epoch + 1, workspace_epoch = epoch + 1,
+		workspace_account_epoch = epoch + 1, schedule_epoch = epoch + 1, skills_path_epoch = epoch + 1`
+	s := open(t)
+	check := func(what string, ok bool) {
+		t.Helper()
+		_, err := s.DB.Exec(olderThanAfter)
+		if ok != (err == nil) || !ok && !strings.Contains(err.Error(), "wait for another lane") {
+			t.Errorf("%s: %v", what, err)
+		}
+		if _, err := BumpEpoch(s.DB, Leader{PID: 1}); err != nil {
+			t.Errorf("%s, a leader that holds after lanes: %v", what, err)
+		}
+		if l, err := CurrentLeader(s.DB); err != nil || !l.After {
+			t.Errorf("%s: leader %+v %v, want after claimed", what, l, err)
+		}
+	}
+	check("no lane waits", true)
+	if _, _, err := InsertEvent(s.DB, 1, NewEvent{Source: "captain", Type: "captain.submit", LaneID: "l2",
+		Payload: map[string]string{"task": "t", "after": "l1"}, DedupKey: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	check("a pending submit with after", false)
+	if _, err := s.DB.Exec(`UPDATE events SET status = 'done' WHERE dedup_key = 's'`); err != nil {
+		t.Fatal(err)
+	}
+	check("a handled submit with after", true)
+	l := &Lane{ID: "l2", Title: "t", State: "queued", After: "l1"}
+	if err := InsertLane(s.DB, l); err != nil {
+		t.Fatal(err)
+	}
+	check("a queued lane with after", false)
+	if got, err := GetLane(s.DB, "l2"); err != nil || got.After != "l1" || got.AfterState != AfterWaiting {
+		t.Fatalf("lane %+v %v", got, err)
+	}
+	for _, st := range []string{"done", "failed", "cancelled", "closed"} {
+		if _, err := s.DB.Exec(`UPDATE lanes SET state = ?`, st); err != nil {
+			t.Fatal(err)
+		}
+		check("a "+st+" lane with after", true)
+	}
+}

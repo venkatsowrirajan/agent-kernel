@@ -469,6 +469,16 @@ func (sv *Supervisor) launchQueued() error {
 		if sv.runCtx().Err() != nil {
 			break
 		}
+		// A lane that waits for another takes nothing until that one is done.
+		if why, parked, err := sv.holdAfter(&lanes[i]); err != nil {
+			return fmt.Errorf("lane %s: after %s: %w", lanes[i].ID, lanes[i].After, err)
+		} else if parked {
+			continue
+		} else if why != "" {
+			pf.wait(lanes[i].ID, why)
+			sv.noteHeld(&lanes[i], HoldAfter, why)
+			continue
+		}
 		job := sv.preps[lanes[i].ID]
 		held := job != nil
 		if held && !job.ended() {
@@ -954,8 +964,13 @@ func (sv *Supervisor) launch(l *store.Lane, pf *preflight) (bool, error) {
 		deadEnd = sv.deadEnd(a, from)
 		resume = deadEnd == ""
 	}
+	after, err := afterBrief(sv.S.DB, l)
+	if err != nil {
+		return false, err
+	}
 	plan, err := ap.Launch(sv.runCtx(), l, app.Run{Incarnation: inc, Dir: spec.RunDir, Answered: answered,
-		Unread: unread, Memory: mem, Unblocked: unblocked, DeadEnd: deadEnd, SkillCall: a.Caps().SkillCall})
+		Unread: unread, Memory: mem, Unblocked: unblocked, DeadEnd: deadEnd, SkillCall: a.Caps().SkillCall,
+		After: after})
 	if errors.As(err, &waiting) {
 		pf.wait(l.ID, waiting.Why)
 		return false, nil

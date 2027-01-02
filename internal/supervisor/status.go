@@ -188,7 +188,7 @@ func StatusOf(q store.Q, now, busyStale int64, scope Scope) ([]LaneView, error) 
 	return out, nil
 }
 
-// NoteQueued shows what holds a queued lane: leftover processes that hold
+// NoteQueued shows what holds a queued lane: the lane it waits for, leftover processes that hold
 // its relaunch, its worktree being prepared, or else the cap or the host's
 // resources, as the leader's last launch pass found. For a verifying lane
 // it shows the gate holding its checks back. Status and show_lane
@@ -203,6 +203,11 @@ func (v *LaneView) NoteQueued(q store.Q, now int64) error {
 	}
 	if v.State != string(lane.Queued) {
 		return nil
+	}
+	// From the lane rows, so it shows with no leader running too.
+	if why, err := afterText(q, &v.Lane); err != nil || why != "" {
+		v.LaunchHold, v.Activity = why, why
+		return err
 	}
 	if v.CurrentRunID != 0 {
 		w, err := relaunchWait(q, v.ID)

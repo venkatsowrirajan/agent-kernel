@@ -100,6 +100,9 @@ type Command struct {
 	// PR is the number of a PR on the repo's origin for a report lane to
 	// review; see store.Lane.PR.
 	PR int `json:"pr,omitempty"`
+	// After is a lane the new lane waits for: it stays queued until that
+	// lane is done, then starts with its summary quoted in the brief.
+	After string `json:"after,omitempty"`
 	// Skill is the pack skill a report lane starts with, such as clarify.
 	// It picks the role the lane loads; see CheckReportSkill.
 	Skill string `json:"skill,omitempty"`
@@ -231,6 +234,10 @@ func oldLeader(s *store.Store, c Command) error {
 			return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which can't clear reviewer "+
 				"overrides, ask the user before restarting it with this ak, then try again", l.PID)
 		}
+	}
+	if c.After != "" && !l.After {
+		return fmt.Errorf("the running supervisor (pid %d) was started by an older ak, which would start the lane "+
+			"at once instead of after lane %s; ask the user before restarting it with this ak, then try again", l.PID, c.After)
 	}
 	if c.Skill != "" {
 		v, _, err := store.MetaValue(s.DB, store.ReportSkillMeta)
@@ -448,6 +455,12 @@ func PrepareSubmit(s *store.Store, gh string, c Command) (Command, error) {
 	}
 	if err := submitSkill(&c, c.Kind); err != nil {
 		return c, err
+	}
+	// The supervisor checks again, as the lane may go meanwhile.
+	if c.After = strings.TrimSpace(c.After); c.After != "" {
+		if err := checkAfter(s.DB, "", c.After); err != nil {
+			return c, err
+		}
 	}
 	if err := oldLeader(s, c); err != nil {
 		return c, fmt.Errorf("not submitted: %w", err)
@@ -901,6 +914,9 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 	if l.State == string(lane.Parked) && l.ChecksGate.Pending && (kind == CmdResume || kind == CmdSteer) {
 		return outcome{}, reject("%s", checksQuestion(l))
 	}
+	if afterAsks(l) && (kind == CmdResume || kind == CmdSteer) {
+		return outcome{}, reject("answer the question about lane %s: %s or %s", l.After, AfterStart, AfterCancel)
+	}
 	if l.State == string(lane.Parked) && l.ReviewCycle.RefusedHead != "" && (kind == CmdResume || kind == CmdSteer) {
 		return outcome{}, reject("answer the reviewer question: %s or fail", ReviewerAgain)
 	}
@@ -938,6 +954,9 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 		}
 		if l.State == string(lane.Parked) && l.ReviewCycle.RefusedHead != "" {
 			return sv.answerReviewerGate(ev, l, c.Answer)
+		}
+		if afterAsks(l) {
+			return sv.answerAfter(ev, l, c.Answer)
 		}
 		if why, err := sv.judgeAnsweredFirst(l); err != nil || why != "" {
 			if err != nil {
@@ -1363,6 +1382,9 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 	if strings.TrimSpace(c.Task) == "" {
 		return outcome{}, reject("empty task")
 	}
+	if err := checkAfter(sv.S.DB, ev.LaneID, c.After); err != nil {
+		return outcome{}, reject("%v", err)
+	}
 	// Again here, for a client from before the registry.
 	if err := ApplyRegistry(sv.S.DB, &c); err != nil {
 		return outcome{}, reject("%v", err)
@@ -1458,7 +1480,7 @@ func (sv *Supervisor) submit(ev *store.Event, c Command) (outcome, error) {
 			Review: c.Review, OriginURL: fetchURL, PushURL: pushURL, Harness: c.Harness, PR: c.PR,
 			Follow: c.Follow, Model: c.Model, ReviewHarness: c.ReviewHarness, ReviewModel: c.ReviewModel,
 			ReasoningEffort: c.ReasoningEffort, ReviewReasoningEffort: c.ReviewReasoningEffort,
-			ModelSource: c.ModelSource, EffortSource: c.EffortSource, WorkspaceID: c.WorkspaceID,
+			ModelSource: c.ModelSource, EffortSource: c.EffortSource, WorkspaceID: c.WorkspaceID, After: c.After,
 			ReviewCycle: store.ReviewCycle{Models: c.ReviewModels, Rounds: c.ReviewRounds}}
 		if c.Skill != "" {
 			// Kept in the lane's start map, which its first launch fills in.
@@ -1519,6 +1541,9 @@ func (sv *Supervisor) recordSubmit(ev *store.Event, c Command, l *store.Lane, wa
 	}
 	if c.Follow != "" {
 		detail += ", follow " + c.Follow
+	}
+	if c.After != "" {
+		detail += ", after lane " + c.After
 	}
 	if len(c.MovesMemory) > 0 {
 		detail += ", moves memory " + noteIDs(c.MovesMemory)

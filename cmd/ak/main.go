@@ -882,6 +882,7 @@ func submit(args []string) error {
 	skill := fs.String("skill", "", "report lanes: the pinned pack's skill to start with, such as clarify; it picks the role the lane loads (default: the review role)")
 	follow := fs.String("follow", "", "pr delivery: on or off, whether the kernel follows the PR until it merges (default: the repo's setting, else on)")
 	workspace := fs.String("workspace", "", "the workspace the lane goes in (ak workspace list), or default (default: the one the repo is homed in, else default)")
+	after := fs.String("after", "", "a lane to wait for: the new lane stays queued until that lane is done, then starts with its summary quoted in its brief")
 	wait := fs.Duration("wait", 30*time.Second, "how long to wait for the supervisor to accept it")
 	every := fs.String("every", "", "schedule it instead: daily HH:MM, weekdays HH:MM, a day and a time such as mon 09:00, or a duration of 30m or more")
 	at := fs.String("at", "", "schedule it once instead: HH:MM, YYYY-MM-DD HH:MM, RFC 3339 or a duration from now such as 90m")
@@ -936,7 +937,7 @@ func submit(args []string) error {
 	cmd := supervisor.Command{Title: *title, Task: task, Repo: *repo, Base: *base, Kind: *kind, Delivery: *deliver,
 		Checks: checks, NoChecks: *noChecks, Review: rv, Harness: *harness, PR: n, Skill: *skill, Follow: *follow,
 		Model: *model, ReviewHarness: *reviewHarness, ReviewModel: *reviewModel,
-		ReasoningEffort: *effort, ReviewReasoningEffort: *reviewEffort, Workspace: *workspace}
+		ReasoningEffort: *effort, ReviewReasoningEffort: *reviewEffort, Workspace: *workspace, After: *after}
 	gh := envOr("AK_GH", "gh")
 	if scheduled {
 		svc := &captain.Service{S: s, Home: home(), CLI: true, Setup: &captain.Setup{Home: home(), GH: gh}}

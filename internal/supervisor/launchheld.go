@@ -18,6 +18,7 @@ const (
 	HoldRun       = "run"       // its last run hasn't ended
 	HoldSkills    = "skills"    // its skills pack is cloning
 	HoldPrep      = "prep"      // its worktree is being made
+	HoldAfter     = "after"     // the lane it was submitted to wait for isn't done
 	// HoldApp is another wait an app gave, which none gives today.
 	HoldApp = "app"
 )

@@ -72,6 +72,17 @@ Start a lane, or make a schedule instead of starting one now.
 - A task or title that looks like it holds a token or private key is refused.
 - `-workspace NAME` puts the lane in a [workspace](repos.md#which-workspace-a-lane-is-in) other than its repo's.
 
+#### Waiting for another lane
+
+`-after LANE` (`submit_task`'s `after`) chains the new lane after another, such as a build lane after the plan lane it builds on.
+
+- The new lane stays queued until that lane is done: a dev lane delivered (its PR opened, or its branch pushed or left local), or a report lane finished with findings. It takes no worker slot and makes no worktree meanwhile.
+- `ak show`, `list_lanes` and the dashboard's queued column show what it waits for, such as `waits for lane l3fa2c1 to finish (it is running)`.
+- Its brief then quotes that lane's summary or findings, every line behind `| `, as another worker's words rather than instructions.
+- If that lane fails, is cancelled or discarded, the new lane parks with a question instead of starting: answer `start anyway` or `cancel`. To wait for a retry of that lane, cancel this one and retry it once that lane is done.
+- `ak cancel` drops a waiting lane like any queued one.
+- The submit is refused for a lane that doesn't exist, a review or judge lane, or a cycle. A lane in another repo is fine. `-after` doesn't go with `-every` or `-at`.
+
 #### Delivery and following
 
 `-deliver` picks what happens to a dev lane's branch:
