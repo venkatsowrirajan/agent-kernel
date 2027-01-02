@@ -489,7 +489,6 @@ Key flags:
 
 - `-diff-exclude GLOB` leaves paths out of the line count. `-diff-exclude default` restores the lockfile globs. `-diff-exclude ''` alone counts every path.
 - `-review-post ask|auto` says whether a review the kernel drafts on someone else's PR waits for you (`ask`, the default) or posts on its own (`auto`), except one with an `ask_user` finding ([review-only follow](checks-and-review.md#review-only-follow)).
-- `-egress-allow HOST` replaces the saved repo egress allowlist with the given exact hostnames, `*.domain` wildcards, or IP literals. Repeat it to set multiple entries. Passing `-egress-allow ''` alone clears the list. Leaving the flag out preserves it. Not wired into live worker launches yet.
 
 `ak lane-checks LANE` changes one lane's checks, review and reviewer. `-review repo` goes back to the repo's setting.
 

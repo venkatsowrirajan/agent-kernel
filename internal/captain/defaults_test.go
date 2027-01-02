@@ -230,7 +230,7 @@ func TestRepoChecksEgressAllow(t *testing.T) {
 		"egress_allow: proxy.golang.org, *.npmjs.org, 93.184.216.34", "time limit: 10m0s")
 
 	// Invalid entries are rejected and preserve existing allowlist.
-	for _, bad := range [][]string{{""}, {"*"}, {"bad host.com"}, {"example.com:443"}, {".example.com"}} {
+	for _, bad := range [][]string{{""}, {"*"}, {"*.com"}, {"*.co.uk"}, {"bad host.com"}, {"example.com:443"}, {".example.com"}, {"127.0.0.1"}, {"fe80::1%eth0"}} {
 		if out, isErr := c.call("repo_checks", map[string]any{"repo": repo, "egress_allow": bad}); !isErr || !strings.Contains(out, "egress_allow") {
 			t.Fatalf("egress_allow %v accepted: isErr=%v out=%s", bad, isErr, out)
 		}

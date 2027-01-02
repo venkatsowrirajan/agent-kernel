@@ -1157,6 +1157,9 @@ func repoChecks(args []string) error {
 			ch.EgressAllow = nonEmpty(egressAllow)
 		}
 	})
+	if ch.EgressAllow != nil && os.Getenv("AK_TOKEN") != "" {
+		return errors.New("ak checks -egress-allow changes the repo's egress allowlist, which the user or their captain session sets, and this is a worker run (AK_TOKEN is set). Workers can't set it")
+	}
 	out, err := captain.RepoChecks(s, home(), now(), *repo, ch)
 	if err != nil {
 		return err

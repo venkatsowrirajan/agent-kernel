@@ -288,7 +288,7 @@ func TestRepoConfigEgressAllow(t *testing.T) {
 	if err := ValidEgressAllow([]string{"registry.npmjs.org", "*.golang.org", "93.184.216.34"}); err != nil {
 		t.Fatalf("ValidEgressAllow valid: %v", err)
 	}
-	for _, pat := range []string{"", "*", "*.", "bad host.com", "example.com:443", ".example.com", "https://example.com", "127.0.0.1", "169.254.169.254", "10.0.0.1", "::1"} {
+	for _, pat := range []string{"", "*", "*.", "*.com", "*.COM", "*.com.", "*.co.uk", "*.org.uk", "*.github.io", "bad host.com", "example.com:443", ".example.com", "https://example.com", "127.0.0.1", "10.0.0.5", "169.254.169.254", "10.0.0.1", "::1", "fe80::1%eth0"} {
 		if err := ValidEgressAllow([]string{pat}); err == nil || !strings.Contains(err.Error(), "egress_allow") {
 			t.Errorf("ValidEgressAllow(%q) = %v, want egress_allow error", pat, err)
 		}
@@ -335,9 +335,32 @@ func TestRepoConfigEgressAllow(t *testing.T) {
 	if err != nil || strings.Contains(r.Config, "egress_allow") {
 		t.Fatalf("empty egress_allow not omitted from JSON: %q (err=%v)", r.Config, err)
 	}
+
+	// An unrelated update does not revalidate an existing stored egress_allow list.
+	if err := store.SetRepoConfig(s.DB, repo, `{"egress_allow":["*.com"]}`); err != nil {
+		t.Fatalf("seed legacy egress_allow: %v", err)
+	}
+	if _, err := UpdateRepoConfigChecked(s, 5, repo, func(rc *RepoConfig) error {
+		rc.TimeoutMinutes = 10
+		return nil
+	}); err != nil {
+		t.Fatalf("unrelated update failed on legacy egress_allow: %v", err)
+	}
+	if _, err := UpdateRepoConfigChecked(s, 6, repo, func(rc *RepoConfig) error {
+		rc.EgressAllow = []string{"*.org"}
+		return nil
+	}); err == nil || !strings.Contains(err.Error(), "egress_allow") {
+		t.Fatalf("updating egress_allow to invalid wildcard = %v, want egress_allow error", err)
+	}
+	if _, err := UpdateRepoConfigChecked(s, 7, repo, func(rc *RepoConfig) error {
+		rc.EgressAllow = []string{}
+		return nil
+	}); err != nil {
+		t.Fatalf("clearing legacy egress_allow failed: %v", err)
+	}
 	got, err = LoadRepoConfig(s.DB, repo)
-	if err != nil || !got.IsZero() {
-		t.Fatalf("after clear, got %+v, %v; want zero", got, err)
+	if err != nil || len(got.EgressAllow) != 0 || got.TimeoutMinutes != 10 {
+		t.Fatalf("after clear, got %+v, %v; want empty EgressAllow and TimeoutMinutes=10", got, err)
 	}
 }
 

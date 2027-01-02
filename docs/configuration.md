@@ -170,13 +170,7 @@ The four `AK_LAUNCH_*` limits are the [launch gate](internals.md#the-launch-gate
 
 ## Egress allowlist
 
-Per-repo `egress_allow` lists exact hostnames, `*.domain` wildcards, or IP literals for the standalone egress proxy (`internal/egress`).
-It is saved in the repo registry via `ak checks -egress-allow HOST` or the `repo_checks` MCP tool and is not wired into live worker launches yet.
-
-- Repeat `-egress-allow` to set multiple entries.
-- Pass `-egress-allow ''` alone (or `[]` in `repo_checks`) to clear the list.
-- Omit it to leave the saved list unchanged.
-- Invalid, empty, malformed host patterns (such as `*`, ports, or leading dots), or blocked IP literals (such as loopback, private, link-local, or metadata addresses) are rejected on save.
+Per-repo `egress_allow` is stored in the repo registry for future launch wiring and is not enforced yet.
 
 ## Session and board
 
