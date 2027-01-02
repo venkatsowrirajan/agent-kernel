@@ -1123,35 +1123,26 @@ func TestFollowSteer(t *testing.T) {
 	}
 }
 
-// A steer sent while a fix round is verifying reaches the worker in a round
-// of its own once verification passes and the lane follows its PR again. The
-// head that round pushed still gets its review.
-func TestFollowSteerDuringVerifyStartsRound(t *testing.T) {
+// A steer sent while a fix round is verifying stops the verification and
+// sends the worker back at once with the message, in the same round: the
+// round's head is about to change, so it isn't pushed.
+func TestFollowSteerDuringVerifyStopsIt(t *testing.T) {
 	parallelForgeTest(t)
 	e, ff := newFollowEnv(t)
 	e.prReviewOn(true)
-	l, _, _ := e.following(ff)
+	l, delivered, _ := e.following(ff)
 	e.send(CmdSteer, l.ID, Command{Text: "first"})
 	r2 := e.runsOf(l.ID)[1]
 	e.hook(r2, adapter.HookBusy)
 	e.commit(r2, "one.txt")
 	head := git(t, l.Worktree, "rev-parse", "HEAD")
-	ff.set(l.PRURL, green(l, head))
-	e.fg.mu.Lock()
-	e.fg.fail = errors.New("forge down")
-	e.fg.mu.Unlock()
+	e.holdPush(l.ID)
 	e.declare(r2, worker.Declaration{Kind: worker.Complete, Note: "did first"})
-	e.tick()
+	e.tickOnce()
 	e.want(l.ID, "verifying")
-	if res := e.send(CmdSteer, l.ID, Command{Text: "second"}); !strings.Contains(res, "once the lane follows its PR again") {
+	if res := e.send(CmdSteer, l.ID, Command{Text: "second"}); res != steerStopped {
 		t.Fatalf("result %q", res)
 	}
-	e.fg.mu.Lock()
-	e.fg.fail = nil
-	e.fg.mu.Unlock()
-	e.clk.Add(3600)
-	e.tick()
-	e.tick()
 	runs := e.runsOf(l.ID)
 	if len(runs) != 3 {
 		t.Fatalf("%d runs of %s, want 3", len(runs), l.ID)
@@ -1160,15 +1151,13 @@ func TestFollowSteerDuringVerifyStartsRound(t *testing.T) {
 	if !strings.Contains(r3.Spec.Prompt, "second") {
 		t.Fatalf("prompt:\n%s", r3.Spec.Prompt)
 	}
-	if v := e.lane(l.ID); v.FollowRound != devlane.RoundSteer {
-		t.Fatalf("round %q", v.FollowRound)
+	if v := e.lane(l.ID); v.FollowRound != devlane.RoundSteer || v.State != "running" {
+		t.Fatalf("lane %+v", v)
 	}
-	ms, err := store.Messages(e.sv.S.DB, l.ID, false)
-	if err != nil || len(ms) != 2 || ms[1].Via != "prompt" || ms[1].RunID != e.lane(l.ID).CurrentRunID {
-		t.Fatalf("messages %+v, %v", ms, err)
+	if got := git(t, e.origin, "rev-parse", "ak/"+l.ID); got != delivered || got == head {
+		t.Fatalf("origin at %s, want the delivered head %s", got, delivered)
 	}
-	// The head the verified round pushed still gets its review.
-	if rs := e.prReports(l); len(rs) != 2 || rs[1].StartAt != head || rs[1].State == string(lane.Closed) {
+	if rs := e.prReports(l); len(rs) != 1 {
 		t.Fatalf("review lanes %+v", rs)
 	}
 }

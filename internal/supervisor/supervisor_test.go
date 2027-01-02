@@ -2651,7 +2651,8 @@ func TestSubmitRejectsBadBase(t *testing.T) {
 	}
 }
 
-// A steer to a verifying lane says its worker already finished.
+// A steer to a verifying lane whose delivery is failing and backing off
+// stops it and requeues the worker with the message.
 func TestSteerVerifyingLane(t *testing.T) {
 	parallelForgeTest(t)
 	e := newEnv(t, hooked, nil)
@@ -2663,8 +2664,14 @@ func TestSteerVerifyingLane(t *testing.T) {
 	e.declare(r, worker.Declaration{Kind: worker.Complete})
 	e.tick()
 	e.want(id, "verifying")
-	if res := e.send(CmdSteer, id, Command{Text: "also v3"}); !strings.Contains(res, "only if verification sends the lane back") {
+	if res := e.send(CmdSteer, id, Command{Text: "also v3"}); res != steerStopped {
 		t.Fatalf("result %q", res)
+	}
+	if r2 := e.launches(2); !strings.Contains(r2.Spec.Prompt, "also v3") {
+		t.Fatalf("prompt:\n%s", r2.Spec.Prompt)
+	}
+	if l := e.want(id, "running"); l.PRURL != "" || l.VerifyAttempts != 0 {
+		t.Fatalf("lane %+v", l)
 	}
 }
 
