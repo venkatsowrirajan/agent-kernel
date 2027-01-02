@@ -1074,7 +1074,9 @@ func (sv *Supervisor) handleCaptain(ev *store.Event) (outcome, error) {
 }
 
 // steer stores a captain message for the lane's worker. A running worker is
-// rung to read it (see ring); any other lane gets it in its next run's prompt.
+// rung to read it (see ring), a verifying lane stops verifying to run its
+// worker again (see steerVerifying), and any other lane gets it in its next
+// run's prompt.
 func (sv *Supervisor) steer(ev *store.Event, l *store.Lane, text string) (outcome, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -1098,18 +1100,68 @@ func (sv *Supervisor) steer(ev *store.Event, l *store.Lane, text string) (outcom
 		if r, err := store.GetRun(sv.S.DB, l.CurrentRunID); err == nil && stuckLaunch(r) {
 			result = "message queued; the lane's launch failed, so the next run gets it in its prompt"
 		}
-	case lane.Verifying:
-		result = "message queued; the worker finished, so it gets it only if verification sends the lane back"
-		if l.PRURL != "" {
-			result = "message queued; the worker finished, so it gets it in the next round, or once the lane follows its PR again"
-		}
 	}
-	return outcome{result, func(tx *sql.Tx) error {
+	queue := func(tx *sql.Tx) error {
 		if err := store.InsertMessage(tx, m); err != nil {
 			return err
 		}
 		return sv.audit(tx, l, l.CurrentRunID, ev.ID, "steer", fmt.Sprintf("message %d: %s", m.Seq, text))
+	}
+	if l.State == string(lane.Verifying) {
+		return sv.steerVerifying(ev, l, queue)
+	}
+	return outcome{result, queue}, nil
+}
+
+// steerVerifying stops verifying lane l and requeues its worker with the
+// message queue stores: checks or a review of a head the worker is about to
+// change are wasted, and a lane that delivered would never read it. A
+// delivery that has begun pushing can't be taken back, so it goes ahead.
+// Then the message waits for the steer round the lane starts once it follows
+// its PR (see missedSteers), and a lane that won't follow one refuses it,
+// since no worker would read it.
+func (sv *Supervisor) steerVerifying(ev *store.Event, l *store.Lane, queue func(*sql.Tx) error) (outcome, error) {
+	if !sv.takeBackDelivery(l.ID) {
+		if sv.followsAfterDelivery(l) {
+			return outcome{"message queued; the lane had already begun delivering its head, so verification goes on, " +
+				"and the worker gets the message in a steer round once the lane follows its PR", queue}, nil
+		}
+		hint := ""
+		if l.Delivery == "" || l.Delivery == devlane.DeliverPR {
+			hint = ", or follow the lane's PR with it as the note"
+		}
+		return outcome{}, reject("lane %s has already begun delivering its head, which can't be taken back, and it won't follow "+
+			"a PR after, so no worker would read the message; it isn't queued. Once the lane is done, send it in a new task%s", l.ID, hint)
+	}
+	stopped, err := sv.appOf(l).Stop(sv.runCtx(), l, lane.Event(CmdSteer), ev.ID)
+	if err != nil {
+		return outcome{}, err
+	}
+	return outcome{"message queued; verification stopped and the worker is requeued to read it", func(tx *sql.Tx) error {
+		if stopped.Change != nil {
+			if err := stopped.Change(tx); err != nil {
+				return err
+			}
+		}
+		if err := queue(tx); err != nil {
+			return err
+		}
+		// A steer isn't a failed attempt: nothing counts against the
+		// verify limit, and the prompt carries the message, not feedback.
+		l.VerifyStep, l.Feedback = "", ""
+		return sv.move(tx, l, lane.VerifyReject, lane.Kernel, ev.ID, l.CurrentRunID, "captain steered: verification stopped")
 	}}, nil
+}
+
+// followsAfterDelivery reports whether verifying lane l follows its PR once
+// the delivery under way ends: as follows, with the PR that delivery opens
+// for a lane that has none yet.
+func (sv *Supervisor) followsAfterDelivery(l *store.Lane) bool {
+	c := *l
+	if c.PRURL == "" && (c.Delivery == "" || c.Delivery == devlane.DeliverPR) {
+		c.PRURL = "pending"
+	}
+	return sv.follows(&c)
 }
 
 // resumeNotFound has the poller read lane l's PR again, with a fresh count,

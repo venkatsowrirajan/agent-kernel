@@ -132,7 +132,7 @@ queued ──launch──> running ──complete──> verifying ──verify_
 running ──report──> done              (a report lane: its findings, no delivery)
 running ──needs_decision | blocked | stale_park──> parked ──answer | resume──> queued
 running ──run_lost──> queued          (at most 2 relaunches, then failed)
-verifying ──verify_reject──> queued   (legacy/check failures: at most 2, then failed)
+verifying ──verify_reject──> queued   (legacy/check failures: at most 2, then failed; a steer, uncounted)
 verifying ──review_limit──> parked   (captain question: review limit or diff size; never automatic ship/fail)
 parked ──review_continue──> verifying (ship the reviewed head, or grant more review rounds)
 parked ──review_abort──> failed       (captain chose fail)
@@ -538,10 +538,20 @@ It types one line telling the worker to call `read_messages`, which returns the 
 An unread message is retried every 2 minutes, 3 times in all, then shows as unread in `ak status`.
 
 A lane that isn't running gets it in the next run's prompt. Done and closed lanes refuse messages.
+
+A message to a `verifying` lane stops its verification: the kernel kills the checks or the pre-delivery review and requeues the worker, whose next run gets the message.
+Checks or a review of a head the worker is about to change would be wasted, and a lane that delivered would never read the message.
+The stopped verification leaves no result behind, so the next head is checked and reviewed from scratch.
+It doesn't count against the verify limit.
+
+A delivery that has begun pushing can't be taken back, so it goes ahead.
+If the lane then follows its PR, the message waits for the steer round described below.
+If it won't follow a PR, the steer is refused and says why, rather than queued for a worker that never runs again.
+
 A message to a `following` lane, or one parked on its PR, starts a fix round. That round does not count against the round limit.
 
 When a PR lane goes back to `following` after a round, the kernel checks for messages that round's prompt didn't carry.
-That covers one sent while the lane was verifying, and one rung during the round that the worker finished without reading.
+That covers one sent once its delivery had begun, and one rung during the round that the worker finished without reading.
 If there are any, it starts a steer round for them right away.
 
 ## The board

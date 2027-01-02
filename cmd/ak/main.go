@@ -157,7 +157,9 @@ Captain:
                             or retry the lane
   answer LANE TEXT...       answer the lane's open question
   steer LANE TEXT...        send the lane's worker new instructions (TEXT "-"
-                            reads stdin); a running worker is told at once
+                            reads stdin); a running worker is told at once,
+                            and a verifying lane stops verifying and
+                            requeues its worker with them
   pause|resume|cancel|retry LANE
   follow LANE [-off]        follow a done lane's PR until it merges: the worker
                             fixes review comments, failing checks and conflicts,
