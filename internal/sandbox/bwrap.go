@@ -127,8 +127,12 @@ func BuildBwrapArgs(spec Spec) ([]string, error) {
 
 	// Mask explicitly denied paths after all binds so they cover paths inside
 	// otherwise allowed prefixes. See maskArgs for how each path is handled.
+	grants, err := resolveGrants(spec)
+	if err != nil {
+		return nil, err
+	}
 	for _, p := range sortedUniqueStrings(spec.MaskedPaths) {
-		m, err := maskArgs(p)
+		m, err := maskArgs(p, grants)
 		if err != nil {
 			return nil, err
 		}
@@ -159,28 +163,84 @@ func BuildBwrapArgs(spec Spec) ([]string, error) {
 	return args, nil
 }
 
-// maskArgs returns the bwrap arguments that hide masked path p. The mask is
-// mounted at p itself, the path as the sandbox sees it, because grants are
-// bound at their unresolved paths too. Masking the resolved path instead
-// would miss when a parent of p is a symlink: the mask would land on a stub
-// outside the bound tree while p stays readable. The resolved target (via
-// os.Stat) only picks the kind of mask: a directory gets --tmpfs and anything
-// else gets --ro-bind /dev/null. A path that does not exist (or a dangling
-// symlink) is skipped. Masking it would make bwrap create a mount point, which
-// fails inside a read-only bind and leaves an empty stub on the host inside a
-// writable one. Other errors fail closed.
-func maskArgs(p string) ([]string, error) {
-	info, err := os.Stat(p)
+// resolvedGrant is a path bound into the sandbox at dest, whose host
+// target after resolving symlinks is real.
+type resolvedGrant struct {
+	dest string
+	real string
+}
+
+// resolveGrants lists every path BuildBwrapArgs binds, with its resolved host
+// target. Grants that don't exist on the host are left out: no masked path
+// can resolve under them.
+func resolveGrants(spec Spec) ([]resolvedGrant, error) {
+	paths := append([]string{spec.Worktree, spec.RunDir, spec.AKSock, spec.AgentConfigDir, spec.ScratchDir}, spec.Toolchains...)
+	paths = append(paths, spec.CacheDirs...)
+	if spec.Network == NetProxyOnly {
+		paths = append(paths, spec.ProxySockets...)
+	}
+	var out []resolvedGrant
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		dest := filepath.Clean(p)
+		real, err := filepath.EvalSymlinks(dest)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return nil, fmt.Errorf("resolve grant %q: %w", p, err)
+		}
+		out = append(out, resolvedGrant{dest: dest, real: real})
+	}
+	return out, nil
+}
+
+// maskArgs returns the bwrap arguments that hide masked path p.
+//
+// The mount destination must hold no symlinks: bwrap before 0.12.0 resolves
+// absolute symlinks in a destination against its setup root, where they
+// don't exist, and the launch dies. So maskArgs resolves p on the host and
+// maps the target back under the grant that contains it, the one with the
+// longest resolved path, since that bind is the one visible there. Grants are
+// bound at their unresolved paths, so a symlinked worktree parent gets the
+// mask under the path the sandbox sees, not on a stub at the resolved path.
+// A target under no grant is masked at its resolved path.
+//
+// A directory gets --tmpfs and anything else gets --ro-bind /dev/null. A
+// path that does not exist (or a dangling symlink) is skipped. Masking it
+// would make bwrap create a mount point, which fails inside a read-only bind
+// and leaves an empty stub on the host inside a writable one. Other errors
+// fail closed.
+func maskArgs(p string, grants []resolvedGrant) ([]string, error) {
+	target, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("resolve masked path %q: %w", p, err)
+	}
+	info, err := os.Stat(target)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("stat masked path %q: %w", p, err)
 	}
-	if info.IsDir() {
-		return []string{"--tmpfs", p}, nil
+	dest := target
+	best := -1
+	for _, g := range grants {
+		if !pathWithin(target, g.real) || len(g.real) <= best {
+			continue
+		}
+		best = len(g.real)
+		dest = g.dest + strings.TrimPrefix(target, g.real)
 	}
-	return []string{"--ro-bind", "/dev/null", p}, nil
+	if info.IsDir() {
+		return []string{"--tmpfs", dest}, nil
+	}
+	return []string{"--ro-bind", "/dev/null", dest}, nil
 }
 
 type envKV struct {

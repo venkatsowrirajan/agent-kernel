@@ -241,12 +241,42 @@ func TestBuildBwrapArgsMaskedPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	build := func(masked ...string) []string {
+	// Outside every grant, as a system path would be.
+	outside := t.TempDir()
+	outsideFile := filepath.Join(outside, "f")
+	if err := os.WriteFile(outsideFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// On macOS t.TempDir runs through the /var symlink.
+	outsideReal, err := filepath.EvalSymlinks(outsideFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outsideLink := filepath.Join(dir, "outside-link")
+	if err := os.Symlink(outsideFile, outsideLink); err != nil {
+		t.Fatal(err)
+	}
+	// A nested grant, whose bind covers its part of the worktree.
+	nested := filepath.Join(dir, "cache")
+	if err := os.Mkdir(nested, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	nestedFile := filepath.Join(nested, "token")
+	if err := os.WriteFile(nestedFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	nestedLink := filepath.Join(outside, "nested-link")
+	if err := os.Symlink(nested, nestedLink); err != nil {
+		t.Fatal(err)
+	}
+
+	build := func(worktree string, masked ...string) []string {
 		t.Helper()
 		args, err := BuildBwrapArgs(Spec{
 			Mode:        ModeReadOnly,
 			Network:     NetProxyOnly,
-			Worktree:    dir,
+			Worktree:    worktree,
+			CacheDirs:   []string{nestedLink},
 			MaskedPaths: masked,
 		})
 		if err != nil {
@@ -254,25 +284,32 @@ func TestBuildBwrapArgsMaskedPaths(t *testing.T) {
 		}
 		return args
 	}
-	base := build()
 
+	// Mask destinations never hold a symlink, since bwrap before 0.12.0 can't
+	// follow one. Targets map back under the grant path the sandbox sees.
 	cases := []struct {
-		name string
-		path string
-		want []string
+		name     string
+		worktree string
+		path     string
+		want     []string
 	}{
-		{"directory", maskedDir, []string{"--tmpfs", maskedDir}},
-		{"file", maskedFile, []string{"--ro-bind", "/dev/null", maskedFile}},
-		// The mask goes at the path as given, the resolved target picks its kind.
-		{"symlink to directory", dirLink, []string{"--tmpfs", dirLink}},
-		{"symlink to file", fileLink, []string{"--ro-bind", "/dev/null", fileLink}},
-		{"symlinked parent", filepath.Join(parentLink, "secret-file"), []string{"--ro-bind", "/dev/null", filepath.Join(parentLink, "secret-file")}},
-		{"dangling symlink", dangling, nil},
-		{"missing", missing, nil},
+		{"directory", dir, maskedDir, []string{"--tmpfs", maskedDir}},
+		{"file", dir, maskedFile, []string{"--ro-bind", "/dev/null", maskedFile}},
+		{"symlink to directory", dir, dirLink, []string{"--tmpfs", maskedDir}},
+		{"symlink to file", dir, fileLink, []string{"--ro-bind", "/dev/null", maskedFile}},
+		{"symlinked path, plain worktree", dir, filepath.Join(parentLink, "secret-file"), []string{"--ro-bind", "/dev/null", maskedFile}},
+		{"symlinked worktree parent", parentLink, filepath.Join(parentLink, "secret-file"), []string{"--ro-bind", "/dev/null", filepath.Join(parentLink, "secret-file")}},
+		{"canonical path, symlinked worktree", parentLink, maskedFile, []string{"--ro-bind", "/dev/null", filepath.Join(parentLink, "secret-file")}},
+		{"symlink in symlinked worktree", parentLink, filepath.Join(parentLink, "dir-link"), []string{"--tmpfs", filepath.Join(parentLink, "secret-dir")}},
+		{"nested grant wins", dir, nestedFile, []string{"--ro-bind", "/dev/null", filepath.Join(nestedLink, "token")}},
+		{"target outside grants", dir, outsideLink, []string{"--ro-bind", "/dev/null", outsideReal}},
+		{"dangling symlink", dir, dangling, nil},
+		{"missing", dir, missing, nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			args := build(tc.path)
+			base := build(tc.worktree)
+			args := build(tc.worktree, tc.path)
 			// The mask goes right before --chdir, after every bind.
 			chdir := slices.Index(args, "--chdir")
 			got := args[len(base)-2 : chdir]
